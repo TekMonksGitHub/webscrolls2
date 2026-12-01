@@ -24,13 +24,9 @@ const FILE_MANAGER = _ => monkshu_env.components["file-manager"];
 
 let old_posttype, old_post, current_post_schema, dragging_to_resize=false, currentResizer, active_panel_id, current_post_type_rendered_html; 
 
-async function getPostTypes(theme, returnAll) {    // returns the post types the currently logged in user is allowed to access
-    const allPostTypes = await _readObjectFileOrDefaultObjectOnError(
-        `${WEBSCROLLS_CONSTANTS.APP_PATH}/themes/${theme}/schemas/posttypes.json`, []);
-    if (returnAll) return allPostTypes;
-    const postTypesUserIsAllowed = []; for (const postType of allPostTypes) 
-        if (permissions.checkPermission(`site/${theme}/${postType}`, permissions.read)) postTypesUserIsAllowed.push(postType);
-    return postTypesUserIsAllowed;
+async function getPostTypes(themeThis, returnAll) {    // returns the post types the currently logged in user is allowed to access
+    const theme = (await import("./theme.mjs")).theme;
+    return theme.getPostTypesForTheme(themeThis, returnAll);
 }
 
 async function createdata(dontAddBlanks=false, addPosts=false) {
@@ -79,7 +75,6 @@ async function getPostData(theme, posttype, postid, postobject) {
 }
 
 async function themeselected(_element, theme) {
-    current_theme = theme;
     try {
         const posttypes = ["---", ...(await getPostTypes(theme))];
         const selectPostTypes = document.querySelector("select#posttypes");
@@ -417,6 +412,10 @@ async function getPostsForPostType(theme, posttype) {
     }
 }
 
+const deleteAllPostsUnderPostType = async (theme, posttype, filemanager, filemanager_id) =>
+    (await (filemanager||FILE_MANAGER()).operateFileExternal((filemanager_id||FILE_MANAGER_COMPONENT_ID), 
+        `/${theme}/${posttype}`, "delete", undefined, undefined, _getOurExtraInfo()))?.result || false;
+
 const logout = _ => loginmanager.logout();
 
 const _getOurExtraInfo = _ => util.stringToBase64(JSON.stringify({apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`, cmstype: "cms"}));
@@ -587,4 +586,4 @@ export const post = {createdata, getPostData, getRenderedPost, getPostTypes, the
     postselected, panelSelect, scaleIframe, addToArray, deleteFromArray, publishPost, deletePost, 
     logout, publishPostExternalCall, dragstart, dragged, dragstop, isDragging, rerender, callAIForPostGeneration, 
     callAIForImageGeneration, showLinkGenerator, linkselectionchanged, closeDialog, showImageGenerator, 
-    saveCMSFile, getPostsForPostType};
+    saveCMSFile, getPostsForPostType, deleteAllPostsUnderPostType};

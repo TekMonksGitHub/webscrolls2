@@ -24,12 +24,21 @@ const FILE_MANAGER = _ => monkshu_env.components["file-manager"];
 
 let old_posttype, dragging_to_resize=false, currentResizer, can_not_repaint, current_theme, current_posttype, current_theme_post_types;
 
-const getthemes = async returnAll => {  // returns the themes the currently logged in user is allowed to access
+async function getthemes(returnAll) {  // returns the themes the currently logged in user is allowed to access
     const allThemes = await _readObjectFileOrDefaultObjectOnError(`${WEBSCROLLS_CONSTANTS.APP_PATH}/themes/themes.json`, []);
     if (returnAll) return allThemes;
     const themesUserIsAllowed = []; for (const theme of allThemes) 
         if (permissions.checkPermission(`site/${theme}`, permissions.read)) themesUserIsAllowed.push(theme);
     return themesUserIsAllowed;
+}
+
+async function getPostTypesForTheme(theme, returnAll) {    // returns the post types the currently logged in user is allowed to access
+    const allPostTypes = await _readObjectFileOrDefaultObjectOnError(
+        `${WEBSCROLLS_CONSTANTS.APP_PATH}/themes/${theme}/schemas/posttypes.json`, []);
+    if (returnAll) return allPostTypes;
+    const postTypesUserIsAllowed = []; for (const postType of allPostTypes) 
+        if (permissions.checkPermission(`site/${theme}/${postType}`, permissions.read)) postTypesUserIsAllowed.push(postType);
+    return postTypesUserIsAllowed;
 }
 
 const canCurrentUserCreateThemes = _ => permissions.checkPermission("site", permissions.write);
@@ -56,7 +65,7 @@ async function themeselected(_element, theme) {
     current_theme = theme;
     try {
         if (theme !== CREATE_NEW) {
-            current_theme_post_types = await post.getPostTypes(theme);
+            current_theme_post_types = await getPostTypesForTheme(theme);
             const posttypes = [...current_theme_post_types];
             if (canUserCreatePostTypes(theme)) posttypes.unshift(CREATE_NEW);
             const selectPostTypes = document.querySelector("select#posttypes");
@@ -322,6 +331,7 @@ async function publishThemeFileViaFilemanager(themeurl, htmlTemplate, schemaJSON
 async function deleteThemeFileViaFilemanager(themeurl) {
     const finalPath = themeurl;
     const themePath = finalPath.split("/").slice(0,-1).join("/");
+    const themeName = themePath.split("/").at(-1);
     const themefilename = finalPath.split("/").at(-1).replace(/\.html$/, "");    
     const postTypesResult = await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, `${themePath}/schemas/posttypes.json`, "read");
     if (!postTypesResult) return false; // network or other backend issue
@@ -337,6 +347,11 @@ async function deleteThemeFileViaFilemanager(themeurl) {
     if (!(await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, 
         finalPath, "delete"))?.result) return false;
     await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, `${themePath}/schemas/${themefilename}.json`, "delete");
+
+    if (confirm(`Delete all posts under ${themefilename} post type?`)) 
+        if (!(await post.deleteAllPostsUnderPostType(themeName, themefilename, FILE_MANAGER(), FILE_MANAGER_COMPONENT_ID))) 
+            alert(`Some or all of the posts under ${themefilename} post type could not be deleted.\nA manual cleanup of the CMS folder will be needed for this post type.`);
+
     return true;
 }
 
@@ -346,5 +361,5 @@ const _readObjectFileOrDefaultObjectOnError = async (url, defaultObject) => {
 
 export const theme = {createdata, themeselected, posttypeselected, dragstart, callai, logout,
     dragged, dragstop, panelSelect, rerender, scaleIframe, publishThemeFile, deleteThemeFile, 
-    getThemeTemplate, getthemes, pageLoaded};
+    getThemeTemplate, getthemes, pageLoaded, getPostTypesForTheme};
 window.theme = theme;   // needed to avoid race in theme.html as pageLoaded fires onchange event due to header UI reset which causes HTML's select boxes to look for theme variable

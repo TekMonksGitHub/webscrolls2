@@ -21,7 +21,7 @@ exports.deleteFile = async (headersOrIDAndOrg, cmsPath, extraInfo, noevent) => {
 	const ip = utils.getLocalIPs()[0], id = headersOrIDAndOrg.xbin_id||cms.getID(headersOrIDAndOrg), 
 		org = headersOrIDAndOrg.xbin_org||cms.getOrg(headersOrIDAndOrg);
 
-	LOG.debug("Got delete file request for cms path: " + cmsPath + " for ID: " + id + " and org: " + org);
+	LOG.info("Got delete file request for cms path: " + cmsPath + " for ID: " + id + " and org: " + org);
 
 	const fullpath = await cms.getFullPath(headersOrIDAndOrg, cmsPath, extraInfo);
 	if (!await cms.isSecure(headersOrIDAndOrg, fullpath, extraInfo)) {LOG.error(`Path security validation failure: ${fullpath}`); return CONSTANTS.FALSE_RESULT;}
@@ -33,6 +33,8 @@ exports.deleteFile = async (headersOrIDAndOrg, cmsPath, extraInfo, noevent) => {
 	try {await rmrf(fullpath, id, org, ip, extraInfo, noevent);} catch (err) {
 		LOG.error(`Unable to delete ${fullpath} due to filesystem error ${err}.`); return CONSTANTS.FALSE_RESULT;
 	}
+
+	LOG.info(`Successfully deleted CMS path ${cmsPath} for ID: ${id} and org: ${org}`);
 	return CONSTANTS.TRUE_RESULT;
 }
 

@@ -196,6 +196,7 @@ function getCurrentUsersBroadPermissions() {
 }
 
 function checkPermission(asset, permission) {
+    if (isCurrentUserAdmin()) return true;    // admin has all permissions always
     const currentPermissions = Array.from(session.get(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS)||[]);
     return currentPermissions.includes(`${asset}|${permission.toLowerCase()}`);
 } 

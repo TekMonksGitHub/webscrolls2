@@ -17,7 +17,7 @@ import {monkshu_component} from "/framework/js/monkshu_component.mjs";
 
 let user, mouseX, mouseY, menuOpen, timer, selectedPath, currentlyActiveFolder, selectedIsDirectory, 
    selectedElement, selectedCutPath, selectedCopyPath, selectedCutCopyElement, SHARE_DURATION, 
-   showNotification, currentWriteBufferSize, extraInfo, MIMES, API_PATH, APP_PATH;
+   showNotification, currentWriteBufferSize, MIMES, API_PATH, APP_PATH;
 
 const FILES_AND_PERCENTS = {}, UPLOAD_TRANSFER_IDs = {}, SERVER_ID_CACHE = {};
 
