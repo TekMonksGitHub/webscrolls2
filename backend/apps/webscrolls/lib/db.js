@@ -25,26 +25,25 @@ exports.getPermissions = async function(userid) {
 exports.getUserOrAllUsers = async function(userid) {
     const users_raw = await db.getQuery("SELECT * FROM users"+(userid?" WHERE userid = ?":""), 
         userid?[userid]:undefined) || [];
-    if (!Array.isArray(rows)) {LOG.error("getUserOrAllUsers: DB query failed."); return null;}
+    if (!Array.isArray(users_raw)) {LOG.error("getUserOrAllUsers: DB query failed."); return null;}
     const users_object = users_raw.map(row => {return {userid: row.userid, name: row.name}});
     return users_object;
 }
 
-exports.setPermissions = async function(permissions) {
+exports.setPermissions = async function(permissions, oneuser=false) {
     if (!Array.isArray(permissions)) {LOG.error(`setPermissions: bad permissions object ${JSON.stringify(permissions)}, nothing changed.`); return false;}
+    if (oneuser && permissions.length != 1) {LOG.error(`setPermissions: oneuser needs exactly one user, got ${permissions.length}, nothing changed.`); return false;}
     const seen = new Set();
     for (const p of permissions) {
         if (!p?.userid) {LOG.error(`setPermissions: missing user ID in ${JSON.stringify(p)}, nothing changed.`); return false;}
         if (seen.has(p.userid)) {LOG.error(`setPermissions: duplicate user ID ${p.userid}, nothing changed.`); return false;}
         seen.add(p.userid);
     }
-    const transactions = [
-        {cmd: "DELETE FROM permissions", params: []},   // replace the whole table, as the API expects
-        ...permissions.map(p => ({cmd: "INSERT INTO permissions (userid, permissions) VALUES (?,?)", params: [p.userid, JSON.stringify(p.permissions || [])]}))
-    ];
+    const transactions = []; if (!oneuser) transactions.push({cmd: "DELETE FROM permissions", params: []});  // replace the whole table
+    for (const p of permissions) transactions.push(
+        {cmd: "REPLACE INTO permissions (userid, permissions) VALUES (?,?)", params: [p.userid, JSON.stringify(p.permissions || [])]});
     return await db.runTransaction(transactions);
 }
-
 
 exports.setUsers = async function(users) {
     const seen = new Set();

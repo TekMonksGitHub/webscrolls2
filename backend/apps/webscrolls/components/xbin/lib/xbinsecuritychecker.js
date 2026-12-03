@@ -5,6 +5,7 @@
  * Checks JWT tokerns or just org based API keys.
  */
 
+const utils = require(`${CONSTANTS.LIBDIR}/utils.js`);
 const cms = require(`${XBIN_CONSTANTS.LIB_DIR}/cms.js`);
 const db = require(`${XBIN_CONSTANTS.LIB_DIR}/xbindb.js`).getDB();
 
@@ -85,7 +86,8 @@ const removeXBinSecurityModifier = modifier => CMSSECURITY_MODIFIERS.indexOf(mod
 async function modifyUserPermissions(userid, pathsAndPermissions, extraInfo) {
     if ((!pathsAndPermissions) || Object.keys(pathsAndPermissions).length === 0) 
         return await db.runCmd("DELETE FROM permissions WHERE userid=?", [userid]);
-    const fixedPathsAndPermissions = {}; for (const [path,permissions] of Object.entries(pathsAndPermissions)) 
+    const fixedPathsAndPermissions = extraInfo ? {} : utils.clone(pathsAndPermissions); 
+    if (extraInfo) for (const [path,permissions] of Object.entries(pathsAndPermissions)) 
         fixedPathsAndPermissions[await cms.getFullPath(path, extraInfo)] = permissions;
     return await db.runCmd("REPLACE INTO permissions (userid, permissions) VALUES(?,?)", [userid, JSON.stringify(fixedPathsAndPermissions)]);
 }

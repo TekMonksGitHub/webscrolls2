@@ -4,7 +4,8 @@
     "/apps/{{app}}/appevents" : "/{{server_apis}}/appevents.js?get=true&sse=true&sseint=2000",
 
     "/apps/{{app}}/usercontrol" : "/apis/usercontrol.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=admin",
-    
+    "/apps/{{app}}/addpermissionstocurrentuser" : "/apis/addpermissionstocurrentuser.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin",
+
     "/apps/{{app}}/settingseditor" : "/components/settings-editor/apis/settings-editor.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=admin",
 
     "/apps/{{app}}/getfiles" : "/components/xbin/apis/getfiles.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=read",

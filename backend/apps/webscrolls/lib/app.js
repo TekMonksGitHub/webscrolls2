@@ -25,6 +25,6 @@ exports.initSync = function(_app, approot) {
     });
 }
 
-exports.getExtraInfo = type => {type == "cms" ? {cmstype: "cms"} : {cmstype: "themes"}}
+exports.getExtraInfo = (type, apppath) => {return type == "cms" ? {cmstype: "cms", apppath} : {cmstype: "themes", apppath}}
 
 exports.cmstypes = {cms: "cms", themes: "themes"};

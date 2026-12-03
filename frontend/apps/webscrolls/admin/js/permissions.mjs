@@ -50,6 +50,7 @@ import {loginmanager} from "../../js/loginmanager.mjs";
 import {apimanager as apiman} from "/framework/js/apimanager.mjs";
 
 const API_USERCONTROL = `${WEBSCROLLS_CONSTANTS.API_PATH}/usercontrol`;
+const API_ADDPERMISSONS_FOR_CURRENT_USER = `${WEBSCROLLS_CONSTANTS.API_PATH}/addpermissionstocurrentuser`;
 
 let currentdata, lastsaveddata;
 
@@ -58,7 +59,7 @@ async function createdata() {
     let permissions; try{permissions = (await apiman.rest(API_USERCONTROL, "POST", {op: "getpermissions"}, true))?.permissions||[];} catch (err) {_logBackendAPIError(err);};
     const themes = await theme.getthemes(true);
     const currentUserID = session.get(WEBSCROLLS_CONSTANTS.USERID).toString();
-    const usersWereAdded = !(users.length); if (!users?.length) {
+    const usersWereAdded = !users.length; if (usersWereAdded) {
         if (!isCurrentUserAdmin()) return false;  // not allowed
         users = [{userid: currentUserID, name: session.get(WEBSCROLLS_CONSTANTS.USERNAME).toString()}];
     }
@@ -94,9 +95,7 @@ async function createdata() {
         permissions: _mappedPermissions,
         selected_user: users.length?{name: users[0].name, email: users[0].userid}:undefined
     }
-    lastsaveddata = util.clone(currentdata); if (usersWereAdded) {  // last saved data is empty in this case
-        lastsaveddata.site.user_count = 0; lastsaveddata.users = []; lastsaveddata.permissions = []; lastsaveddata.selected_user = undefined; }
-
+    
     return currentdata;
 }
 
@@ -159,15 +158,16 @@ async function saveAllUsersAndPermissions() {
     if (util.areObjectsEqual(lastsaveddata, currentdata)) return true;  // nothing to save
 
     const _mappedUsers = currentdata.users.map(user => {return {userid: user.email, name: user.name}});
-    try {if (!(await apiman.rest(API_USERCONTROL, "POST", {op: "setusers", users: _mappedUsers}, true))) return false;}
+    try {if (!(await apiman.rest(API_USERCONTROL, "POST", {
+        op: "setusers", users: _mappedUsers, apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`}, true))) return false;}
     catch (err) {_logBackendAPIError(err); return false;}
 
     const _mappedPermissions = []; for (const [userid, permissions] of Object.entries(currentdata.permissions)) 
         _mappedPermissions.push({userid, permissions});
     try {
-        if (await apiman.rest(API_USERCONTROL, "POST", {op: "setpermissions", permissions: _mappedPermissions}, true)) {
-            lastsaveddata = util.clone(currentdata); return true;
-        } else return false;
+        const saveResult = await apiman.rest(API_USERCONTROL, "POST", {op: "setpermissions", 
+            permissions: _mappedPermissions, apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`}, true);
+        if (saveResult?.result) {lastsaveddata = util.clone(currentdata); return true;} else return false;
     } catch (err) {_logBackendAPIError(err); return false;}
 }
 
@@ -201,9 +201,35 @@ function checkPermission(asset, permission) {
     return currentPermissions.includes(`${asset}|${permission.toLowerCase()}`);
 } 
 
+/**
+ * Gives the current user the given permissions, in addition to the ones already held. The server only
+ * allows permissions on assets strictly below an asset the user holds write on, e.g. a user with
+ * site/theme|write can be given site/theme/<post_type>|read|write|delete.
+ * @param {string[]} permissions Permissions of the form site/<theme>/<post_type>|[read|write|delete]
+ * @returns {Promise<boolean>} true on success, false otherwise
+ */
+async function addCurrentUserPermissions(permissions) {
+    const currentPermissions = Array.from(session.get(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS)||[]);
+    const newPermissions = [...new Set(permissions)].filter(permission => !currentPermissions.includes(permission));
+    if (!newPermissions.length) return true;  // already holds them all
+
+    const userid = session.get(WEBSCROLLS_CONSTANTS.USERID).toString();
+    try {
+        const response = await apiman.rest(API_ADDPERMISSONS_FOR_CURRENT_USER, "POST", 
+            {permissions: newPermissions, apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`}, true);
+        if (!response?.result) {WEBSCROLLS_LOG.error(`Server refused permissions ${newPermissions.join(", ")} for ${userid}.`); return false; }
+    } catch (err) {_logBackendAPIError(err); return false;}
+
+    session.set(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS, [...currentPermissions, ...newPermissions]);
+    for (const data of [currentdata, lastsaveddata]) if (Array.isArray(data?.permissions?.[userid]))  // keep page data in sync
+        data.permissions[userid] = [...new Set([...data.permissions[userid], ...newPermissions])];
+    return true;
+}
+
 const _logBackendAPIError = err => WEBSCROLLS_LOG.error(`Backend API error calling user control. The error is: ${err}`);
 
 export const permissions = {createdata, logout: loginmanager.logout, userSelected, addUser, pageRendered, 
     updateSelectedUsersRules, saveAllUsersAndPermissions, isSelectedUserAdmin, normalizeCurrentUserPermissions,
     getCurrentUsersBroadPermissions, isCurrentUserAdmin, read: "read", write: "write", delete: "delete",
-    checkPermission, pagefunctions: {add: function (name, functionPointer) {this[name] = functionPointer}}}
+    checkPermission, pagefunctions: {add: function (name, functionPointer) {this[name] = functionPointer}},
+    addCurrentUserPermissions}

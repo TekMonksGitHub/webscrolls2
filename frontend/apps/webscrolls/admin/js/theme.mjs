@@ -198,13 +198,17 @@ async function publishThemeFile() {
         return; // can't publish
     }
     
+    const isNewTheme = current_theme == CREATE_NEW && !(await getthemes(true)).includes(theme);
     const themeRelativeURL = `/${theme}/${posttype}${posttype.endsWith(".html")?"":".html"}`;
     if (await publishThemeFileViaFilemanager(themeRelativeURL, htmlTemplate, schemaJSON)) {
+        const posttypeNormalized = posttype.endsWith(".html") ? posttype.split(".").at(-2) : posttype;
+        // permissions must be in place before the test post is published, as that writes under the new post type
+        const permissionsGiven = await _giveCurrentUserPermissionsToPostType(theme, posttypeNormalized, isNewTheme);
         const publishTestPostResult = publishtestpost ? (await post.publishPostExternalCall(
             testpost, theme, posttype, testpostname, session.get($$.MONKSHU_CONSTANTS.LANG_ID), FILE_MANAGER(), FILE_MANAGER_COMPONENT_ID)) : true;
-        alert(publishTestPostResult?"Published":"Theme template published but test post publishing failed"); 
-        
-        const posttypeNormalized = posttype.endsWith(".html") ? posttype.split(".").at(-2) : posttype;
+        alert(!permissionsGiven ? "Theme template published, but you could not be given permissions on the new post type. Please ask an admin." :
+            publishTestPostResult ? "Published" : "Theme template published but test post publishing failed");
+
         const posttypeSelect = document.querySelector("select#posttypes");
         const exists = Array.from(posttypeSelect.options).some(option => option.value === posttypeNormalized);
         if (!exists) {
@@ -213,13 +217,15 @@ async function publishThemeFile() {
         }
         const postname = document.querySelector("input#posttypename");
         postname.classList.add("headerinputdisabled");
-
     } else alert("Publishing failed!");
 
 }
 
 async function deleteThemeFile() {
     if (!canUserDeletePostTypes(current_theme)) {alert("Permissions don't allow this action."); return;}
+    const userConfirmed = confirm("Are you sure you want to permanently delete this theme file?");
+    if (!userConfirmed) return;
+
     const theme = document.querySelector("input#themename").value,
         posttype = document.querySelector("input#posttypename").value;
     if ((!theme.trim()) || (!posttype.trim())) {
@@ -353,6 +359,22 @@ async function deleteThemeFileViaFilemanager(themeurl) {
             alert(`Some or all of the posts under ${themefilename} post type could not be deleted.\nA manual cleanup of the CMS folder will be needed for this post type.`);
 
     return true;
+}
+
+/**
+ * Gives the current user read, write and delete on a post type they just published, and on the theme
+ * as well if they just created it. The server allows this because creating a post type needs
+ * site/<theme>|write and creating a theme needs site|write. A no-op for admins, who have everything.
+ * @returns {Promise<boolean>} true on success, false otherwise
+ */
+async function _giveCurrentUserPermissionsToPostType(theme, posttype, isNewTheme) {
+    const levels = [permissions.read, permissions.write, permissions.delete];
+    const assets = [`site/${theme}`, `site/${theme}/${posttype}`]; 
+    const permissionsToGive = []; for (const asset of assets) for (const level of levels) 
+        if (asset == `site/${theme}` && level == "delete") {
+            if (isNewTheme) permissionsToGive.push(`${asset}|${level}`);    // only allow user to delete theme posts if this is a new theme
+        } else permissionsToGive.push(`${asset}|${level}`);
+    return await permissions.addCurrentUserPermissions(permissionsToGive);
 }
 
 const _readObjectFileOrDefaultObjectOnError = async (url, defaultObject) => {
