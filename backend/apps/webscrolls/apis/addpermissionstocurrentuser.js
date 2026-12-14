@@ -16,7 +16,8 @@ const usercontrol = require(`${WEBSCROLLS_CONSTANTS.API_DIR}/usercontrol.js`);
 
 exports.doService = async (jsonReq, servObject, headers) => {
     if (!validateRequest(jsonReq)) {LOG.error("Validation failure for setpermissionsforcurrentuser."); return CONSTANTS.FALSE_RESULT;}
-	return usercontrol.doService({op: "addpermissionstocurrentuser", ...jsonReq}, servObject, headers);
+	return usercontrol.doService({op: "addpermissionstocurrentuser", permissions: jsonReq.permissions, 
+        apppath: jsonReq.apppath}, servObject, headers);
 }
 
 const PERM_RE = /^site(\/(?!\.{1,2}(\/|\|))[^\/|\\]+){0,2}\|(read|write|delete)$/;

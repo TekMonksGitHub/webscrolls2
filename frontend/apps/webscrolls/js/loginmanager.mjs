@@ -30,7 +30,7 @@ async function handleLoginResult(fetchResponse) {
         if ((!userpermissions) || (!userpermissions.length)) {alert("Administration not allowed."); router.navigate(`${WEBSCROLLS_CONSTANTS.LOGIN_HTML}?_error=true`, true); return;}
         const postloginurl = session.get(WEBSCROLLS_CONSTANTS.POST_LOGIN_URL_KEY, WEBSCROLLS_CONSTANTS.ADMIN_MAIN_HTML);
         window.monkshu_env.apps[WEBSCROLLS_CONSTANTS.APP_NAME].main(new URL(postloginurl, window.location.href));
-    } else {LOG.error(`Login failed.`); router.navigate(`${WEBSCROLLS_CONSTANTS.LOGIN_HTML}?_error=true`, true);}
+    } else {WEBSCROLLS_LOG.error(`Login failed.`); router.navigate(`${WEBSCROLLS_CONSTANTS.LOGIN_HTML}?_error=true`, true);}
 }
 
 const isUserLoggedIn = _ => securityguard.getCurrentRole() == WEBSCROLLS_CONSTANTS.USER_ROLE;

@@ -2,12 +2,13 @@
  * User control API.
  *
  * Params
- * 	op: adduser, deleteuser, getusers, getpermissions, setusers, setpermissions, addpermissionstocurrentuser
+ * 	op: adduser, deleteuser, getusers, getpermissions, setusers, setpermissions, 
+ *      addpermissionstocurrentuser, deletepermissionsforallusers
  *
  * Returns or expects users array {users: [{userid, name}]}
  * or permissions array {permissions: [{userid, permissions:[]}]}
  * 
- * apppath is needed for deleteuser, setusers, setpermissions, addpermissionstocurrentuser
+ * apppath is needed for deleteuser, setusers, setpermissions, addpermissionstocurrentuser, deletepermissionsforallusers
  *
  * Each permission must be of the form asset_path: site/<theme>/<post_type>|[read|write|delete]
  *
@@ -15,8 +16,13 @@
  * logged in user, e.g. after a non-admin creates a theme or post type. Only allowed on assets strictly
  * below an asset the user already holds write on: site|write allows site/<theme>|..., and
  * site/<theme>|write allows site/<theme>/<post_type>|...
+ * 
+ * deletepermissionsforallusers: {permissions: ["site/theme/post_type|read", ...]}. Deletes the permissions
+ * for all users. Only allowed on assets strictly below an asset the user already holds delete on:
+ *  site|delete allows site/<theme>|..., and
+ *  site/<theme>|delete allows site/<theme>/<post_type>|...
  *
- * (C) 2025 TekMonks. All rights reserved.
+ * (C) 2026 TekMonks. All rights reserved.
  */
 
 const db = require(`${WEBSCROLLS_CONSTANTS.LIB_DIR}/db.js`);
@@ -91,17 +97,21 @@ exports.doService = async (jsonReq, _servObject, headers) => {
     }
     else if (jsonReq.op == "addpermissionstocurrentuser") 
         return await _addPermissionsToLoggedInUser(jsonReq.permissions, headers, jsonReq.apppath);
+    else if (jsonReq.op == "deletepermissionsforallusers") 
+        return await _deleteThesePermissionsForAllUsers(jsonReq.permissions, headers, jsonReq.apppath);
     else return CONSTANTS.FALSE_RESULT;
 }
 
-// "site/theme/post|write" => "site/theme/post" and "write"
+// "site/theme/post|write" => "site/theme/post"
 const _pathOf = permission => permission.split("|")[0];
-const _permissionOf = permission => permission.split("|")[1];
-// True if permission's asset sits strictly below one of the writeable assets
-function _isThisPermissibleBasedOnCurrentlyWritableAssets(permission, currentlyWritableAssets) {
+// True if callersPermissions hold given permission on an asset strictly above permission's asset
+function _callerHasPermissionsOnTheAssetAbove(callersPermissions, permission, permission_type) {
     const path = _pathOf(permission);
-    for (const currentlyWriteableAsset of currentlyWritableAssets) 
-        if (path.startsWith(`${currentlyWriteableAsset}/`)) return true;
+    for (const callerPermission of callersPermissions) {
+        const callerPath = _pathOf(callerPermission);
+        if (path.startsWith(`${callerPath}/`) && 
+            callersPermissions.includes(`${callerPath}|${permission_type}`)) return true;
+    }
     return false;
 }
 // Adds permissionsToAdd to the logged in user, e.g. after a non-admin creates a theme or post type. Each
@@ -113,11 +123,12 @@ async function _addPermissionsToLoggedInUser(permissionsToAdd, headers, apppath)
     if (!Array.isArray(userPermissionsObject)) {LOG.error(`_addPermissionsToLoggedInUser: could not read permissions for ${userid}, aborting.`); return CONSTANTS.FALSE_RESULT;}
     const oldUserPermissions = userPermissionsObject[0]?.permissions || [];   // no row means no permissions yet
 
-    const currentlyWritableAssets = []; for (const permission of oldUserPermissions)
-        if (_permissionOf(permission) == "write") currentlyWritableAssets.push(_pathOf(permission));
-    for (const permission of permissionsToAdd) if (!_isThisPermissibleBasedOnCurrentlyWritableAssets(permission, currentlyWritableAssets)) {
-        LOG.error(`_addPermissionsToLoggedInUser: ${userid} has no write permission above ${permission}, rejecting.`);
-        return CONSTANTS.FALSE_RESULT;
+    if (login.getRole(headers) != WEBSCROLLS_CONSTANTS.ROLES.ADMIN) {   // check the user is allowed to perform this action
+        for (const permission of permissionsToAdd) 
+            if (!_callerHasPermissionsOnTheAssetAbove(oldUserPermissions, permission, "write")) {
+                LOG.error(`_addPermissionsToLoggedInUser: ${userid} has no write permission above ${permission}, rejecting.`);
+                return CONSTANTS.FALSE_RESULT;
+            }
     }
 
     const newUserPermissions = [...oldUserPermissions];
@@ -135,6 +146,33 @@ async function _addPermissionsToLoggedInUser(permissionsToAdd, headers, apppath)
             LOG.error(`Rollback: XBin restore failed for ${userid}, DB and XBin out of sync.`);
     } catch (err) { LOG.error(`Rollback failed for ${userid}, DB and XBin may be out of sync: ${err}`); }
     return CONSTANTS.FALSE_RESULT;
+}
+
+// Deletes the given permissions for all users. Unless an admin, the caller must hold delete
+// on an asset strictly above each permission being deleted.
+async function _deleteThesePermissionsForAllUsers(permissionsToDelete, headers, apppath) {
+    const userid = login.getID(headers), role = login.getRole(headers);
+    if (!userid) {LOG.error("_deleteThesePermissionsForAllUsers: could not identify user, rejecting."); return CONSTANTS.FALSE_RESULT;}
+
+    if (role != WEBSCROLLS_CONSTANTS.ROLES.ADMIN) { // check the user is allowed to perform this action
+        const userPermissionsObject = await db.getPermissions(userid);
+        if (!Array.isArray(userPermissionsObject)) {LOG.error(`_deleteThesePermissionsForAllUsers: could not read permissions for ${userid}, aborting.`); return CONSTANTS.FALSE_RESULT;}
+        const callersPermissions = userPermissionsObject[0]?.permissions || [];   // no row means no permissions yet
+        for (const permission of permissionsToDelete) if (!_callerHasPermissionsOnTheAssetAbove(callersPermissions, permission, "delete")) {
+            LOG.error(`_deleteThesePermissionsForAllUsers: ${userid} lacks delete above ${permission}, rejecting.`);
+            return CONSTANTS.FALSE_RESULT;
+        }
+    }
+
+    const allUserIDsAndPermissions = await db.getPermissions();
+    if (!Array.isArray(allUserIDsAndPermissions)) {LOG.error("_deleteThesePermissionsForAllUsers: could not read current permissions, aborting."); return CONSTANTS.FALSE_RESULT;}
+    const newAllUserIDsAndPermissions = []; for (const userIDAndPermissions of allUserIDsAndPermissions) {
+        const remainingPermissions = []; for (const permission of userIDAndPermissions.permissions)
+            if (!permissionsToDelete.includes(permission)) remainingPermissions.push(permission);
+        newAllUserIDsAndPermissions.push({userid: userIDAndPermissions.userid, permissions: remainingPermissions});
+    }
+
+    return await exports.doService({op: "setpermissions", permissions: newAllUserIDsAndPermissions, apppath}, undefined, headers);
 }
 
 // Sets one user's XBin permissions to exactly the given permission strings (an empty list clears them).
@@ -197,12 +235,15 @@ const PERM_RE = /^site(\/(?!\.{1,2}(\/|\|))[^\/|\\]+){0,2}\|(read|write|delete)$
 const _validPermissionStrings = list => Array.isArray(list) && list.every(s => typeof s == "string" && PERM_RE.test(s));
 const validateRequest = jsonReq => {
     if (!jsonReq?.op) return false;
+    if (["deleteuser", "setusers", "setpermissions", "addpermissionstocurrentuser", 
+        "deletepermissionsforallusers"].includes(jsonReq.op) && (!jsonReq.apppath)) return false;
     if (["adduser", "deleteuser"].includes(jsonReq.op) && !jsonReq.userid) return false;
     if (jsonReq.op == "setusers" && !(Array.isArray(jsonReq.users) && jsonReq.users.every(u => u?.userid) &&
         new Set(jsonReq.users.map(u => u.userid)).size == jsonReq.users.length)) return false;
     if (jsonReq.op == "setpermissions") return Array.isArray(jsonReq.permissions) &&
         jsonReq.permissions.every(p => p?.userid && _validPermissionStrings(p.permissions)) &&
         new Set(jsonReq.permissions.map(p => p.userid)).size == jsonReq.permissions.length;
-    if (jsonReq.op == "addpermissionstocurrentuser") return _validPermissionStrings(jsonReq.permissions);
+    if (jsonReq.op == "addpermissionstocurrentuser") return _validPermissionStrings(jsonReq.permissions) && jsonReq.permissions.length > 0;
+    if (jsonReq.op == "deletepermissionsforallusers") return _validPermissionStrings(jsonReq.permissions) && jsonReq.permissions.length > 0;
     return true;
 }

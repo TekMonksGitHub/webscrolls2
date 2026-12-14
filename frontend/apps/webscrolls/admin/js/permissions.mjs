@@ -51,12 +51,17 @@ import {apimanager as apiman} from "/framework/js/apimanager.mjs";
 
 const API_USERCONTROL = `${WEBSCROLLS_CONSTANTS.API_PATH}/usercontrol`;
 const API_ADDPERMISSONS_FOR_CURRENT_USER = `${WEBSCROLLS_CONSTANTS.API_PATH}/addpermissionstocurrentuser`;
+const API_DELETE_THESE_PERMISSIONS_FOR_ALL_USERS = `${WEBSCROLLS_CONSTANTS.API_PATH}/deletepermissionsforallusers`;
 
 let currentdata, lastsaveddata;
 
 async function createdata() {
-    let users; try {users = (await apiman.rest(API_USERCONTROL, "POST", {op: "getusers"}, true))?.users||[]} catch (err) {_logBackendAPIError(err);};
-    let permissions; try{permissions = (await apiman.rest(API_USERCONTROL, "POST", {op: "getpermissions"}, true))?.permissions||[];} catch (err) {_logBackendAPIError(err);};
+    let users, permissions; try {
+        users = (await apiman.rest(API_USERCONTROL, "POST", {op: "getusers"}, true))?.users;
+        permissions = (await apiman.rest(API_USERCONTROL, "POST", {op: "getpermissions"}, true))?.permissions;
+    } catch (err) {_logBackendAPIError(err); return false;}
+    // a failed load must not look like "no users yet", else the admin only list below gets saved over everyone
+    if (!Array.isArray(users) || !Array.isArray(permissions)) {WEBSCROLLS_LOG.error("Could not load users or permissions, not showing or saving them."); return false;}
     const themes = await theme.getthemes(true);
     const currentUserID = session.get(WEBSCROLLS_CONSTANTS.USERID).toString();
     const usersWereAdded = !users.length; if (usersWereAdded) {
@@ -65,10 +70,10 @@ async function createdata() {
     }
 
     const _mappedPermissions = {}; for (const permission of permissions) _mappedPermissions[permission.userid] = permission.permissions;
-    const _mappedThemes = []; for (const theme of themes) {
-        const posttypes = await post.getPostTypes(theme);
-        const objectToPush = {name: theme, 
-            posttypes: await Promise.all(posttypes.map(async posttype => {return {name: posttype, posts_count: (await post.getPostsForPostType(theme, posttype))?.length||0, theme}})),
+    const _mappedThemes = []; for (const themeThis of themes) {
+        const posttypes = await theme.getPostTypesForTheme(themeThis);
+        const objectToPush = {name: themeThis, 
+            posttypes: await Promise.all(posttypes.map(async posttype => {return {name: posttype, posts_count: (await post.getPostsForPostType(themeThis, posttype))?.length||0, theme: themeThis}})),
             posttypes_count: posttypes.length
         };
         _mappedThemes.push(objectToPush);
@@ -79,13 +84,15 @@ async function createdata() {
         first: user.userid == users[0].userid ? true : undefined
     }});
 
+    let currentUsersPermissionsWereModified = usersWereAdded;
     if (isCurrentUserAdmin()) {
         const adminPermissions = ["site|read","site|write", "site|delete"];
         for (const theme of _mappedThemes) {
             adminPermissions.push(...[`site/${theme.name}|read`, `site/${theme.name}|write`, `site/${theme.name}|delete`]);
             for (const posttype of theme.posttypes) adminPermissions.push(...[`site/${theme.name}/${posttype.name}|read`, `site/${theme.name}/${posttype.name}|write`, `site/${theme.name}/${posttype.name}|delete`]);
         }
-        _mappedPermissions[currentUserID] = adminPermissions;
+        if (!currentUsersPermissionsWereModified) currentUsersPermissionsWereModified = !util.areObjectsEqual(_mappedPermissions[currentUserID], adminPermissions);
+        if (currentUsersPermissionsWereModified) _mappedPermissions[currentUserID] = adminPermissions;
     }
 
     currentdata = {
@@ -95,6 +102,12 @@ async function createdata() {
         permissions: _mappedPermissions,
         selected_user: users.length?{name: users[0].name, email: users[0].userid}:undefined
     }
+
+    // save permissions being shown if users were added or modified, eg admin logged in the first time etc
+    if (currentUsersPermissionsWereModified) {
+        WEBSCROLLS_LOG.info(`Saving the permissions for ${currentUserID} as they were modified.`);
+        saveAllUsersAndPermissions().then(saved => {if (!saved) WEBSCROLLS_LOG.error(`Saving the permissions for ${currentUserID} failed.`);});    
+    }
     
     return currentdata;
 }
@@ -102,10 +115,10 @@ async function createdata() {
 async function normalizeCurrentUserPermissions(permissions) {
     if (isCurrentUserAdmin()) {
         const themes = await theme.getthemes(true);
-        const _mappedThemes = []; for (const theme of themes) {
-            const posttypes = await post.getPostTypes(theme, true);
-            const objectToPush = {name: theme, 
-                posttypes: await Promise.all(posttypes.map(async posttype => {return {name: posttype, posts_count: (await post.getPostsForPostType(theme, posttype))?.length||0, theme}})),
+        const _mappedThemes = []; for (const themeThis of themes) {
+            const posttypes = await theme.getPostTypesForTheme(themeThis, true);
+            const objectToPush = {name: themeThis, 
+                posttypes: await Promise.all(posttypes.map(async posttype => {return {name: posttype, posts_count: (await post.getPostsForPostType(themeThis, posttype))?.length||0, theme: themeThis}})),
                 posttypes_count: posttypes.length
             };
             _mappedThemes.push(objectToPush);
@@ -209,11 +222,11 @@ function checkPermission(asset, permission) {
  * @returns {Promise<boolean>} true on success, false otherwise
  */
 async function addCurrentUserPermissions(permissions) {
+    const userid = session.get(WEBSCROLLS_CONSTANTS.USERID).toString();
     const currentPermissions = Array.from(session.get(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS)||[]);
     const newPermissions = [...new Set(permissions)].filter(permission => !currentPermissions.includes(permission));
     if (!newPermissions.length) return true;  // already holds them all
 
-    const userid = session.get(WEBSCROLLS_CONSTANTS.USERID).toString();
     try {
         const response = await apiman.rest(API_ADDPERMISSONS_FOR_CURRENT_USER, "POST", 
             {permissions: newPermissions, apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`}, true);
@@ -226,10 +239,38 @@ async function addCurrentUserPermissions(permissions) {
     return true;
 }
 
+/**
+ * Deletes the given permissions for all users. The server only allows this for admins, or for a user who
+ * holds read, write and delete on an asset strictly above each permission being deleted.
+ * @param {string[]} permissionsToDelete Permissions of the form site/<theme>/<post_type>|[read|write|delete]
+ * @returns {Promise<boolean>} true on success, false otherwise
+ */
+async function deleteThesePermissionsForAllUsers(permissionsToDelete) {
+    try {
+        const response = await apiman.rest(API_DELETE_THESE_PERMISSIONS_FOR_ALL_USERS, "POST",
+            {permissionsToDelete, apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`}, true);
+        if (!response?.result) {WEBSCROLLS_LOG.error(`Server refused to delete permissions ${permissionsToDelete.join(", ")}.`); return false;}
+    } catch (err) {_logBackendAPIError(err); return false;}
+
+    const currentPermissions = Array.from(session.get(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS)||[]);
+    const newPermissions = []; for (const permission of currentPermissions)
+        if (!permissionsToDelete.includes(permission)) newPermissions.push(permission);
+    session.set(WEBSCROLLS_CONSTANTS.LOGGEDIN_USERPERMISSIONS, newPermissions);
+
+    // server removed them for every user, so do the same in page data
+    for (const data of [currentdata, lastsaveddata]) if (data?.permissions) for (const userid of Object.keys(data.permissions)) {
+        const newPermissions = []; for (const permission of data.permissions[userid])
+            if (!permissionsToDelete.includes(permission)) newPermissions.push(permission);
+        data.permissions[userid] = newPermissions;
+    }
+    return true;
+}
+
 const _logBackendAPIError = err => WEBSCROLLS_LOG.error(`Backend API error calling user control. The error is: ${err}`);
 
 export const permissions = {createdata, logout: loginmanager.logout, userSelected, addUser, pageRendered, 
     updateSelectedUsersRules, saveAllUsersAndPermissions, isSelectedUserAdmin, normalizeCurrentUserPermissions,
     getCurrentUsersBroadPermissions, isCurrentUserAdmin, read: "read", write: "write", delete: "delete",
     checkPermission, pagefunctions: {add: function (name, functionPointer) {this[name] = functionPointer}},
-    addCurrentUserPermissions}
+    addCurrentUserPermissions, createPermissionString: (asset, permission) => `${asset}|${permission}`,
+    deleteThesePermissionsForAllUsers}

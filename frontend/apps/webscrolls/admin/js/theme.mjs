@@ -200,14 +200,16 @@ async function publishThemeFile() {
     
     const isNewTheme = current_theme == CREATE_NEW && !(await getthemes(true)).includes(theme);
     const themeRelativeURL = `/${theme}/${posttype}${posttype.endsWith(".html")?"":".html"}`;
+    const posttypeNormalized = posttype.endsWith(".html") ? posttype.split(".").at(-2) : posttype;
+    const permissionsGiven = await _giveCurrentUserPermissionsToPostType(theme, posttypeNormalized, isNewTheme);
+    if (!permissionsGiven) {alert("Failed to publish. You could not be given permissions on the new post type. Please ask an admin."); return;}
+    
     if (await publishThemeFileViaFilemanager(themeRelativeURL, htmlTemplate, schemaJSON)) {
-        const posttypeNormalized = posttype.endsWith(".html") ? posttype.split(".").at(-2) : posttype;
         // permissions must be in place before the test post is published, as that writes under the new post type
-        const permissionsGiven = await _giveCurrentUserPermissionsToPostType(theme, posttypeNormalized, isNewTheme);
         const publishTestPostResult = publishtestpost ? (await post.publishPostExternalCall(
             testpost, theme, posttype, testpostname, session.get($$.MONKSHU_CONSTANTS.LANG_ID), FILE_MANAGER(), FILE_MANAGER_COMPONENT_ID)) : true;
-        alert(!permissionsGiven ? "Theme template published, but you could not be given permissions on the new post type. Please ask an admin." :
-            publishTestPostResult ? "Published" : "Theme template published but test post publishing failed");
+        if (!publishTestPostResult) alert("Theme template published but test post publishing failed");
+        else alert("Published.");
 
         const posttypeSelect = document.querySelector("select#posttypes");
         const exists = Array.from(posttypeSelect.options).some(option => option.value === posttypeNormalized);
@@ -216,8 +218,8 @@ async function publishThemeFile() {
             posttypeSelect.add(newPostOption); posttypeSelect.selectedIndex = posttypeSelect.options.length-1;
         }
         const postname = document.querySelector("input#posttypename");
-        postname.classList.add("headerinputdisabled");
-    } else alert("Publishing failed!");
+        postname.classList.add("headerinputdisabled"); _enableDeleteButton(); old_posttype = posttype;
+    } else {_deleteAllUsersAllPermissionsForPostType(theme, posttypeNormalized); alert("Publishing failed!");}
 
 }
 
@@ -234,8 +236,13 @@ async function deleteThemeFile() {
     }
     
     const themeRelativeURL = `/${theme}/${posttype}${posttype.endsWith(".html")?"":".html"}`;
-    if (await deleteThemeFileViaFilemanager(themeRelativeURL)) {alert("Deleted"); _resetHeaderUI(false, false);}
-    else alert("Deletion failed!");
+    if (await deleteThemeFileViaFilemanager(themeRelativeURL)) {
+        const posttypeNormalized = posttype.replace(/\.html$/, "");
+        const permissionsResult = await _deleteAllUsersAllPermissionsForPostType(theme, posttypeNormalized);
+        if (permissionsResult) alert("Deleted"); 
+        else alert("Theme template deleted, but permissions could not be adjusted. Please ask an admin.")
+        _resetHeaderUI(false, false);
+    } else alert("Deletion failed!");
 
 }
 
@@ -279,7 +286,7 @@ const _enableDeleteButton = _ => document.querySelector("span#deletebutton").cla
 const _disablePublishButton = _ => document.querySelector("span#publishbutton").classList.add("headerbuttondisabledpublish");
 const _enablePublishButton = _ => document.querySelector("span#publishbutton").classList.remove("headerbuttondisabledpublish");
 
-function _resetHeaderUI(theme=true, themenameinput=true, posttype=true, postnameinput=true, deletebtn=true, publishbtn=true) {
+function _resetHeaderUI(theme=true, themenameinput=true, posttype=true, postnameinput=true, deletebtn=true, publishbtn=true, testpost=true) {
     const themeSelect = document.querySelector("select#themeselector"), posttypeSelect = document.querySelector("select#posttypes");
     const themename = document.querySelector("input#themename"), postname = document.querySelector("input#posttypename");
     const resetSelectedIndexToZero = select => {
@@ -294,6 +301,11 @@ function _resetHeaderUI(theme=true, themenameinput=true, posttype=true, postname
     if (publishbtn) {
         _disablePublishButton();
         if (canUserCreatePostTypes(current_theme) || canCurrentUserCreateThemes()) _enablePublishButton();
+    }
+
+    if (testpost) {
+        document.querySelector("input#testpostname").value = "";
+        document.querySelector("input#publishtestpost").checked = false; 
     }
 
     return;
@@ -320,8 +332,8 @@ async function publishThemeFileViaFilemanager(themeurl, htmlTemplate, schemaJSON
       `${parentThemeDir}/themes.json`, FILE_MANAGER_COMPONENT_ID)) return false;  // network or other backend issue
     let themes = themesResult.result ? _parseJSONArray(themesResult.data) : [];
     if (!themes) {alert(`Themes JSON is corrupt. ${parentThemeDir}/themes.json`); return false;}
-    themes = [...(new Set(themes).add(themename))];	// remove duplicates in case of edits to an existing theme file
-    const themesJSON = JSON.stringify(themes, null, 2);
+    let modifyThemesJson = false;
+    if (!themes.includes(themename)) {modifyThemesJson = true; themes.push(themename);}
 
     if (!(await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, 
         finalPath, "write", htmlTemplate))?.result) return false; 
@@ -329,8 +341,8 @@ async function publishThemeFileViaFilemanager(themeurl, htmlTemplate, schemaJSON
         `${themePath}/schemas/${themefilename}.json`, "write", schemaJSON))?.result) return false; 
     if (!(await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, 
         `${themePath}/schemas/posttypes.json`, "write", posttypesJSON))?.result) return false; 
-    if (!(await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, 
-        `${parentThemeDir}/themes.json`, "write", themesJSON))?.result) return false; 
+    if (modifyThemesJson && (!(await FILE_MANAGER().operateFileExternal(FILE_MANAGER_COMPONENT_ID, 
+        `${parentThemeDir}/themes.json`, "write", JSON.stringify(themes, null, 2)))?.result)) return false; 
     return true;
 }
 
@@ -364,7 +376,7 @@ async function deleteThemeFileViaFilemanager(themeurl) {
 /**
  * Gives the current user read, write and delete on a post type they just published, and on the theme
  * as well if they just created it. The server allows this because creating a post type needs
- * site/<theme>|write and creating a theme needs site|write. A no-op for admins, who have everything.
+ * site/<theme>|write and creating a theme needs site|write. 
  * @returns {Promise<boolean>} true on success, false otherwise
  */
 async function _giveCurrentUserPermissionsToPostType(theme, posttype, isNewTheme) {
@@ -372,9 +384,16 @@ async function _giveCurrentUserPermissionsToPostType(theme, posttype, isNewTheme
     const assets = [`site/${theme}`, `site/${theme}/${posttype}`]; 
     const permissionsToGive = []; for (const asset of assets) for (const level of levels) 
         if (asset == `site/${theme}` && level == "delete") {
-            if (isNewTheme) permissionsToGive.push(`${asset}|${level}`);    // only allow user to delete theme posts if this is a new theme
-        } else permissionsToGive.push(`${asset}|${level}`);
+            if (isNewTheme) permissionsToGive.push(permissions.createPermissionString(asset, level));    // only allow user to delete theme posts if this is a new theme
+        } else permissionsToGive.push(permissions.createPermissionString(asset, level));
     return await permissions.addCurrentUserPermissions(permissionsToGive);
+}
+
+async function _deleteAllUsersAllPermissionsForPostType(theme, posttype) {
+    const permissionsToDelete = [ permissions.createPermissionString(`site/${theme}/${posttype}`, "read"), 
+        permissions.createPermissionString(`site/${theme}/${posttype}`, "write"),
+        permissions.createPermissionString(`site/${theme}/${posttype}`, "delete") ];
+    return await permissions.deleteThesePermissionsForAllUsers(permissionsToDelete);
 }
 
 const _readObjectFileOrDefaultObjectOnError = async (url, defaultObject) => {

@@ -37,7 +37,7 @@ async function checkSecurity(apiregentry, url, req, headers, servObject, reason)
 
     const extraInfo = req.extraInfo, path = req[apiregentry.query.xbin_security_checker_pathparam||"path"] ||
         (apiregentry.query.xbin_security_checker_pathoptional == "true" ? "/" : null);
-    const xbinop = apiregentry.query.xbinop;
+    const xbinop = apiregentry.query.xbinop=="{{{op}}}" ? req.op : apiregentry.query.xbinop;
     if ((!path) || (!xbinop)) {
         LOG.error(`Incoming request does not have a path or xbinop for the operation. Authorization Rejected.`);
         reason.reason = "API USERID Error"; reason.code = 403; return false; // xbin needs user ID

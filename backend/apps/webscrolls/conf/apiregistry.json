@@ -5,6 +5,8 @@
 
     "/apps/{{app}}/usercontrol" : "/apis/usercontrol.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=admin",
     "/apps/{{app}}/addpermissionstocurrentuser" : "/apis/addpermissionstocurrentuser.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin",
+    "/apps/{{app}}/deletepermissionsforallusers" : "/apis/deletepermissionsforallusers.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin",
+
 
     "/apps/{{app}}/settingseditor" : "/components/settings-editor/apis/settings-editor.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=admin",
 
@@ -15,7 +17,7 @@
     "/apps/{{app}}/checkfileexists" : "/components/xbin/apis/checkfileexists.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=read",
     "/apps/{{app}}/renamefile" : "/components/xbin/apis/renamefile.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=write&xbin_security_checker_pathparam=new",
     "/apps/{{app}}/copyfile" : "/components/xbin/apis/copyfile.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=write&xbin_security_checker_pathparam=to",
-    "/apps/{{app}}/operatefile" : "/components/xbin/apis/operatefile.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=write",
+    "/apps/{{app}}/operatefile" : "/components/xbin/apis/operatefile.js?keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop={{{op}}}",
     "/apps/{{app}}/downloadfile" : "/components/xbin/apis/downloadfile.js?get=true",
     "/apps/{{app}}/getsecurid" : "/components/xbin/apis/getsecurid.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin",
     "/apps/{{app}}/sharefile" : "/components/xbin/apis/sharefile.js?get=true&keys=reeiwu83409oesnf9823ydwejidw492053ldmqogelr02479&needsToken=user,admin&customSecurity=xbin_security_checker&xbinop=read&xbin_security_checker_pathoptional=true",

@@ -14,4 +14,6 @@ exports.CONF_DIR = `${exports.APP_ROOT}/conf`;
 exports.COMPONENTS_DIR = `${exports.APP_ROOT}/components`;
 exports.FRONTEND_ROOT = `${path.resolve(`${exports.APP_ROOT}/../../../frontend/`)}`;
 
+exports.ROLES = Object.freeze({ADMIN: "admin"});
+
 exports.MEM_KEY = "_org_webscrolls_memory_key_";

@@ -24,15 +24,10 @@ const FILE_MANAGER = _ => monkshu_env.components["file-manager"];
 
 let old_posttype, old_post, current_post_schema, dragging_to_resize=false, currentResizer, active_panel_id, current_post_type_rendered_html; 
 
-async function getPostTypes(themeThis, returnAll) {    // returns the post types the currently logged in user is allowed to access
-    const theme = (await import("./theme.mjs")).theme;
-    return theme.getPostTypesForTheme(themeThis, returnAll);
-}
-
 async function createdata(dontAddBlanks=false, addPosts=false) {
     const themes = await $$.requireJSON(`${WEBSCROLLS_CONSTANTS.APP_PATH}/themes/themes.json`);
     let posttypes = []; while ((!posttypes.length) && themes.length) {
-        posttypes = [...(await getPostTypes(themes[0]))]; if (!posttypes.length) themes.splice(0,1); }
+        posttypes = [...(await _getPostTypes(themes[0]))]; if (!posttypes.length) themes.splice(0,1); }
     let nothemes = undefined; if (!themes.length) nothemes = true;
     let noposttypes = undefined; if (!posttypes.length) noposttypes = true;
     const firstPostType = posttypes[0]; if (!dontAddBlanks) posttypes = ["---", ...posttypes];
@@ -57,7 +52,7 @@ async function getRenderedPost(theme, posttype, postid) {
 
 async function getPostData(theme, posttype, postid, postobject) {
     const lang = session.get($$.MONKSHU_CONSTANTS.LANG_ID);
-    const theme_post_types = theme ? await getPostTypes(theme) : [];
+    const theme_post_types = theme ? await _getPostTypes(theme) : [];
     const skipPageTopSideBars = _isReservedPostType(posttype);
     
     const header = (!skipPageTopSideBars) && theme_post_types.includes("header") ? await getRenderedPost(theme, "header", "default") : undefined;
@@ -76,7 +71,7 @@ async function getPostData(theme, posttype, postid, postobject) {
 
 async function themeselected(_element, theme) {
     try {
-        const posttypes = ["---", ...(await getPostTypes(theme))];
+        const posttypes = ["---", ...(await _getPostTypes(theme))];
         const selectPostTypes = document.querySelector("select#posttypes");
         let optionsHTML = ""; for (const posttype of posttypes) optionsHTML += `<option value="${posttype}">${posttype}</option>\n`;
         selectPostTypes.innerHTML = optionsHTML;
@@ -364,7 +359,7 @@ async function linkselectionchanged(element, value, type) {
     const shadowRoot = monkshu_env.components['dialog-box'].getShadowRootByContainedElement(element);
     const theme = shadowRoot.querySelector("select#themeselector").value;
     if (type == "theme") {
-        const posttypes = [...(await getPostTypes(value))];
+        const posttypes = [...(await _getPostTypes(value))];
         const selectPostTypes = shadowRoot.querySelector("select#posttypes");
         let optionsHTML = ""; for (const posttype of posttypes) if (!_isReservedPostType(posttype)) 
             optionsHTML += `<option value="${posttype}">${posttype}</option>\n`;
@@ -405,11 +400,9 @@ async function saveCMSFile(filepath, data, expectedExtension, callback) {
 }
 
 async function getPostsForPostType(theme, posttype) {
-    const postsJSONText = JSON.stringify(await _readObjectFileOrDefaultObjectOnError(
-        `${WEBSCROLLS_CONSTANTS.APP_PATH}/cms/${theme}/${posttype}/posts.json`, []));
-    if (!postsJSONText) return []; else try {return JSON.parse(postsJSONText);} catch (err) {
-        alert(`Post index file is bad for ${posttype}, all posts lost.`); return [];
-    }
+    const posts = await _readObjectFileOrDefaultObjectOnError(
+        `${WEBSCROLLS_CONSTANTS.APP_PATH}/cms/${theme}/${posttype}/posts.json`, []);
+    return posts;
 }
 
 const deleteAllPostsUnderPostType = async (theme, posttype, filemanager, filemanager_id) =>
@@ -417,6 +410,11 @@ const deleteAllPostsUnderPostType = async (theme, posttype, filemanager, fileman
         `/${theme}/${posttype}`, "delete", undefined, undefined, _getOurExtraInfo()))?.result || false;
 
 const logout = _ => loginmanager.logout();
+
+async function _getPostTypes(themeThis, returnAll) {    // returns the post types the currently logged in user is allowed to access
+    const theme = (await import("./theme.mjs")).theme;
+    return theme.getPostTypesForTheme(themeThis, returnAll);
+}
 
 const _getOurExtraInfo = _ => util.stringToBase64(JSON.stringify({apppath: `/apps/${WEBSCROLLS_CONSTANTS.APP_NAME}`, cmstype: "cms"}));
 
@@ -582,7 +580,7 @@ const _readObjectFileOrDefaultObjectOnError = async (url, defaultObject) => {
     try {return await $$.requireJSON(url);} catch (err) {return defaultObject;}
 }
 
-export const post = {createdata, getPostData, getRenderedPost, getPostTypes, themeselected, posttypeselected, 
+export const post = {createdata, getPostData, getRenderedPost, themeselected, posttypeselected, 
     postselected, panelSelect, scaleIframe, addToArray, deleteFromArray, publishPost, deletePost, 
     logout, publishPostExternalCall, dragstart, dragged, dragstop, isDragging, rerender, callAIForPostGeneration, 
     callAIForImageGeneration, showLinkGenerator, linkselectionchanged, closeDialog, showImageGenerator, 

@@ -26,7 +26,7 @@ exports.doService = async jsonReq => {
 exports.isValidLogin = headers => APIREGISTRY.getExtension("JWTTokenManager").checkToken(exports.getToken(headers));
 exports.getID = headers => APIREGISTRY.getExtension("JWTTokenManager").getClaims(headers).id;
 exports.getOrg = headers => APIREGISTRY.getExtension("JWTTokenManager").getClaims(headers).org;
-exports.getRole = headers => APIREGISTRY.getExtension("JWTTokenManager").getClaims(headers).role;
+exports.getRole = headers => APIREGISTRY.getExtension("JWTTokenManager").getClaims(headers).sub;
 exports.getName = headers => APIREGISTRY.getExtension("JWTTokenManager").getClaims(headers).name;
 exports.getJWT = headers => APIREGISTRY.getExtension("JWTTokenManager").getToken(headers);
 exports.getToken = headers => exports.getJWT(headers);
@@ -58,7 +58,7 @@ async function _verifyJWT(jsonReq) {
     try {
         const _decodeBase64 = string => Buffer.from(string, "base64").toString("utf8");
         const jwtClaims = JSON.parse(_decodeBase64(jsonReq.jwt.split(".")[1]));
-        const permissions = await db.getPermissions(jwtClaims.id);
+        const permissions = (await db.getPermissions(jwtClaims.id))?.[0].permissions||[];
         const finalResult = {...jwtClaims , role: jwtClaims.role, permissions, ...CONSTANTS.TRUE_RESULT};
         return finalResult;
     } catch (err) {
