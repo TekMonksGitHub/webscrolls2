@@ -4,3 +4,5 @@ frontend/**/webbundle/*
 frontend/**/cms/*
 frontend/**/themes/*
 backend/apps/webscrolls/db/webscrolls.db
+backend/apps/webscrolls/components/xbin/db/xbin.db
+backend/apps/webscrolls/db/webscrolls.db
