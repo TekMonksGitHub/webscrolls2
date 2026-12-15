@@ -93,6 +93,7 @@ async function modifyUserPermissions(userid, pathsAndPermissions, extraInfo) {
 }
 
 const _checkPermissions = async (headers, path, extraInfo, operation) => {
+    const role = cms.getLoginModule().getRole(headers); if (role == XBIN_CONSTANTS.ROLES.ADMIN) return true;    // admins have all permissions
     const fullpath = await cms.getFullPath(headers, path, extraInfo), loginID = cms.getLoginModule().getID(headers);
 	const security_rows = await db.getQuery(`
         SELECT p.userid, j.key AS matched_path, j.value AS permissions

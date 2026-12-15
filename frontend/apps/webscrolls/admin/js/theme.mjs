@@ -201,11 +201,11 @@ async function publishThemeFile() {
     const isNewTheme = current_theme == CREATE_NEW && !(await getthemes(true)).includes(theme);
     const themeRelativeURL = `/${theme}/${posttype}${posttype.endsWith(".html")?"":".html"}`;
     const posttypeNormalized = posttype.endsWith(".html") ? posttype.split(".").at(-2) : posttype;
+    // permissions must be in place before the test post is published, as that writes under the new post type
     const permissionsGiven = await _giveCurrentUserPermissionsToPostType(theme, posttypeNormalized, isNewTheme);
     if (!permissionsGiven) {alert("Failed to publish. You could not be given permissions on the new post type. Please ask an admin."); return;}
     
     if (await publishThemeFileViaFilemanager(themeRelativeURL, htmlTemplate, schemaJSON)) {
-        // permissions must be in place before the test post is published, as that writes under the new post type
         const publishTestPostResult = publishtestpost ? (await post.publishPostExternalCall(
             testpost, theme, posttype, testpostname, session.get($$.MONKSHU_CONSTANTS.LANG_ID), FILE_MANAGER(), FILE_MANAGER_COMPONENT_ID)) : true;
         if (!publishTestPostResult) alert("Theme template published but test post publishing failed");
